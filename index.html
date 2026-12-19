@@ -144,7 +144,7 @@ async function api(action, body = {}) {
     res = await fetch(conn.url, {method: 'POST', body: JSON.stringify({...body, action, pin: conn.pin})});
   } catch { throw {code: 'net'}; }
   let j; try { j = await res.json(); } catch { throw {code: 'bad'}; }
-  if (!j.ok) throw {code: j.error === 'PIN' ? 'pin' : 'server', message: j.error};
+  if (!j.ok) throw {code: j.error === 'PIN' ? 'pin' : j.error === 'PIN_YEU' ? 'weak' : 'server', message: j.error};
   return j.data;
 }
 
@@ -211,7 +211,8 @@ async function openSheet() {
     S.loaded = true; syncLabel(); watchDay();
   } catch (e) {
     S.mode = 'none'; S.loaded = true;
-    if (e.code === 'pin') { S.setup = {url: conn.url, err: 'Sai PIN, hoặc chưa đổi PIN trong Apps Script.'}; }
+    if (e.code === 'pin') { S.setup = {url: conn.url, err: 'Sai PIN. Nhập đúng mã đã đặt ở dòng const PIN trong Apps Script.'}; }
+    else if (e.code === 'weak') { S.setup = {url: conn.url, err: 'PIN trong Apps Script chưa đổi hoặc quá ngắn (cần ít nhất 6 ký tự). Sửa dòng const PIN, Lưu, rồi Triển khai → Quản lý việc triển khai → ✏️ → Phiên bản mới → Triển khai.'}; }
     else if (e.code === 'net') S.offline = 'Không kết nối được Google Sheets. Kiểm tra: (1) điện thoại có mạng; (2) URL đúng là link “Ứng dụng web” kết thúc bằng /exec; (3) khi triển khai đã chọn Thực thi dưới dạng “Tôi” và Người có quyền truy cập “Bất kỳ ai” (không phải “Bất kỳ ai có Tài khoản Google”).';
     else { S.setup = {url: conn.url, err: 'Không đọc được dữ liệu. Kiểm tra lại URL (phải kết thúc bằng /exec) và quyền “Bất kỳ ai”.'}; }
     render();

@@ -3,7 +3,7 @@
  * Mỗi tháng (kỳ công 21 → 20) là một sheet riêng. Sheet tháng mới được tạo bằng cách
  * nhân bản sheet tháng gần nhất (giữ nguyên định dạng), xoá điểm danh cũ và bỏ người đã nghỉ việc.
  *
- * Cài đặt: Tiện ích mở rộng → Apps Script → dán file này → đổi PIN → Lưu →
+ * Cài đặt: Tiện ích mở rộng → Apps Script → dán file này → chỉ đổi PIN ở dòng `const PIN` (ít nhất 6 ký tự) → Lưu →
  * Triển khai → Tùy chọn triển khai mới → Ứng dụng web (Thực thi: Tôi · Truy cập: Bất kỳ ai).
  */
 const PIN = 'DOI-MA-NAY';
@@ -17,7 +17,8 @@ function doPost(e) {
   let out;
   try {
     const req = JSON.parse(e.postData.contents);
-    if (PIN === 'DOI-MA-NAY' || String(req.pin) !== PIN) throw new Error('PIN');
+    if (String(PIN).length < 6 || /^DOI-MA/.test(PIN)) throw new Error('PIN_YEU');
+    if (String(req.pin) !== String(PIN)) throw new Error('PIN');
     out = {ok: true, data: handle(req)};
   } catch (err) {
     out = {ok: false, error: String(err && err.message || err)};
