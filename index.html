@@ -278,6 +278,7 @@ function render() {
   if (S.offline) { m.innerHTML = `<div class="box bad"><h3>Chưa kết nối được</h3><p>${esc(S.offline)}</p><div class="row2"><button class="btn" id="editConn">Nhập lại URL / PIN</button><button class="btn pri" id="reconnect">Thử lại</button></div></div>`; return; }
   if (!S.loaded) { m.innerHTML = '<div class="empty"><span class="spin"></span> Đang tải dữ liệu…</div>'; return; }
   m.innerHTML = S.tab === 'day' ? viewDay() : S.tab === 'staff' ? viewStaff() : viewReport();
+  addClears(m);
   if (S.tab === 'day') { const q = $('#q'); if (q && S.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 }
 
@@ -308,6 +309,11 @@ function viewDay() {
   if (issues.length) h += `<div class="box bad"><h3>Cần xử lý (${issues.length})</h3><ul>${issues.map(i => `<li><button class="linkish" data-edit="${esc(i.id)}">${esc(byId(i.id)?.name)}</button> — ${WHY[i.why]}</li>`).join('')}</ul></div>`;
   if (alerts.length) h += `<div class="box warn"><h3>Cảnh báo thiếu người</h3><ul>${alerts.map(a => `<li>${esc(a.group)}: vắng ${a.absent}/${a.total} người (${Math.round(a.absent / a.total * 100)}%)</li>`).join('')}</ul></div>`;
   h += `<input class="search" id="q" type="search" placeholder="Tìm tên, ID…" value="${esc(S.q)}" aria-label="Tìm nhân viên">`;
+  h += `<div id="dayList">${dayList(act, mk)}</div>`;
+  return h;
+}
+function dayList(act, mk) {
+  let h = '';
   const q = L.norm(S.q), groups = {};
   for (const s of act) {
     if (q && !L.norm(s.name + ' ' + s.id + ' ' + s.msnv).includes(q)) continue;
@@ -625,7 +631,7 @@ $('#sync').onclick = e => { if (e.target.id === 'retry') retryAll(); };
 document.querySelector('nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); scrollTo(0, 0); } };
 $('#shots').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) readShots(f); };
 $('#main').addEventListener('input', e => {
-  if (e.target.id === 'q') { S.q = e.target.value; S.focusQ = true; render(); S.focusQ = false; }
+  if (e.target.id === 'q') { S.q = e.target.value; const box = $('#dayList'); if (!box) return render(); const iso = S.date, act = activeStaff(iso), ids = new Set(act.map(x => x.id)); box.innerHTML = dayList(act, Object.fromEntries(Object.entries(marksOf(iso)).filter(([k]) => ids.has(k)))); }
 });
 $('#main').addEventListener('change', e => {
   const p = e.target.dataset.pick; if (p !== undefined) { S.scan.rows[+p].pick = e.target.value; const b = $('#scanApply'); if (b) b.textContent = `Áp dụng (${S.scan.rows.filter(r => r.pick && r.pick !== 'ignore').length} người)`; }
