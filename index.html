@@ -49,6 +49,10 @@ main{max-width:820px;margin:auto;padding:14px 12px}
 .box ul{margin:0;padding-left:18px}
 .box li{margin:3px 0}
 .linkish{background:none;border:0;padding:0;text-decoration:underline;color:inherit;text-align:start}
+.posf{display:flex;gap:6px;overflow-x:auto;margin:12px -16px 8px;padding:0 16px 2px;scrollbar-width:none}.posf::-webkit-scrollbar{display:none}
+.posf button{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:20px;padding:6px 12px;min-height:38px;font-size:14px;font-weight:600;white-space:nowrap}
+.posf button[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#fff}
+.posf small{opacity:.7;font-weight:500;margin-left:4px}
 .search{width:100%;height:46px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:var(--panel);font-size:16px}
 .grp{margin:16px 0 6px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .grp h2{font-size:15px;margin:0;font-weight:700}
@@ -134,7 +138,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const today = L.isoOf(new Date());
 const HAS_CLAUDE = !!(window.claude && window.claude.use);
 
-const S = {tab: 'day', date: today, staff: [], days: {}, aliases: {}, reasons: [], q: '', scan: null, report: null, mode: 'none', loaded: false, setup: null, offline: null};
+const S = {tab: 'day', date: today, staff: [], days: {}, aliases: {}, reasons: [], pos: '', q: '', scan: null, report: null, mode: 'none', loaded: false, setup: null, offline: null};
 
 // ---------- Lưu trữ (chỉ trực tuyến) ----------
 // Bản GitHub: Google Sheets qua Apps Script. Bản claude.ai: db. Không lưu dữ liệu điểm danh trên máy.
@@ -293,6 +297,15 @@ function viewSetup() {
   <button class="btn pri" id="cGo" style="width:100%;margin-top:8px">Kết nối</button></div>`;
 }
 
+function posFilter(list) {
+  const cnt = {}; list.forEach(s => { const k = L.groupKey(s.pos); cnt[k] = (cnt[k] || 0) + 1; });
+  const keys = Object.keys(cnt);
+  if (S.pos && !cnt[S.pos]) S.pos = '';
+  if (keys.length < 2) return '';
+  const b = (k, label, n) => `<button data-pos="${esc(k)}" aria-pressed="${S.pos === k}">${esc(label)}<small>${n}</small></button>`;
+  return `<div class="posf" role="group" aria-label="Lọc theo vị trí">${b('', 'Tất cả', list.length)}${keys.map(k => b(k, k, cnt[k])).join('')}</div>`;
+}
+const byPos = s => !S.pos || L.groupKey(s.pos) === S.pos;
 function viewDay() {
   const iso = S.date, act = activeStaff(iso), marks = marksOf(iso);
   if (S.mode === 'sheet' && dayReady[iso] !== 1) return dayReady[iso] === -1
@@ -309,6 +322,7 @@ function viewDay() {
   h += viewScan();
   if (issues.length) h += `<div class="box bad"><h3>Cần xử lý (${issues.length})</h3><ul>${issues.map(i => `<li><button class="linkish" data-edit="${esc(i.id)}">${esc(byId(i.id)?.name)}</button> — ${WHY[i.why]}</li>`).join('')}</ul></div>`;
   if (alerts.length) h += `<div class="box warn"><h3>Cảnh báo thiếu người</h3><ul>${alerts.map(a => `<li>${esc(a.group)}: vắng ${a.absent}/${a.total} người (${Math.round(a.absent / a.total * 100)}%)</li>`).join('')}</ul></div>`;
+  h += posFilter(act);
   h += `<input class="search" id="q" type="search" placeholder="Tìm tên, ID…" value="${esc(S.q)}" aria-label="Tìm nhân viên">`;
   h += `<div id="dayList">${dayList(act, mk)}</div>`;
   return h;
@@ -317,6 +331,7 @@ function dayList(act, mk) {
   let h = '';
   const q = L.norm(S.q), groups = {};
   for (const s of act) {
+    if (!byPos(s)) continue;
     if (q && !L.norm(s.name + ' ' + s.id + ' ' + s.msnv).includes(q)) continue;
     (groups[L.groupKey(s.pos)] || (groups[L.groupKey(s.pos)] = [])).push(s);
   }
@@ -363,8 +378,9 @@ function viewStaff() {
   return `<div class="acts"><button class="btn pri" data-staff="new">＋ Thêm nhân viên</button><button class="btn" id="pasteBtn">📋 Dán từ Excel</button></div>
   ${S.pasteOpen ? `<div class="box"><h3>Dán danh sách từ Excel</h3><p class="note">Copy các cột <b>STT (nếu có), MSNV, ID, Họ và tên, Ngày vào, Vị trí, NOTE1</b> rồi dán vào đây. Người trùng ID sẽ được cập nhật. Ai có NOTE1 là <b>OUT</b> hoặc <b>NV</b> được tính là đã nghỉ việc từ hôm nay (sửa lại ngày nghỉ trong từng người nếu cần).</p><label class="fld">Dữ liệu<textarea id="pasteTxt" style="min-height:140px"></textarea></label><div class="row2"><button class="btn" id="pasteClose">Huỷ</button><button class="btn pri" id="pasteGo">Nhập</button></div></div>` : ''}
   ${S.mode === 'sheet' ? `<div class="box"><h3>Sheet “${esc(S.period?.sheet || '')}”</h3><p class="note">Kỳ công tháng ${esc(S.period?.m)}/${esc(S.period?.y)}: ${esc(L.vnDate(S.period?.start))} → ${esc(L.vnDate(S.period?.end))}. Thêm người hoặc báo nghỉ ở đây sẽ ghi vào sheet tháng này và các tháng sau đã có. Tháng mới được tạo tự động từ sheet tháng trước. Không lưu gì trên điện thoại.</p><button class="btn" id="logout" style="width:100%">Đăng xuất / đổi PIN</button></div>` : ''}
+  ${posFilter(act)}
   <div class="grp"><h2>Đang làm việc</h2><small>${act.length} người · ${activeStaff(iso).length} đi làm ngày ${esc(L.vnDate(iso))}</small></div>
-  <div class="list">${act.map(row).join('') || '<div class="empty">Chưa có ai.</div>'}</div>
+  <div class="list">${act.filter(byPos).map(row).join('') || '<div class="empty">Chưa có ai.</div>'}</div>
   ${left.length ? `<div class="grp"><h2>Đã nghỉ việc</h2><small>${left.length} người</small></div><div class="list">${left.map(row).join('')}</div>` : ''}`;
 }
 
@@ -641,6 +657,7 @@ $('#main').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (d.go) { S.tab = d.go; render(); }
+  else if (d.pos !== undefined) { S.pos = d.pos; render(); }
   else if (d.edit) openMark(d.edit);
   else if (d.staff) openStaff(d.staff);
   else if (d.quick) {
@@ -684,7 +701,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').innerHT
 addEventListener('claude:export', e => e.detail.setRows('#main', activeStaff(S.date).map((s, i) => { const m = marksOf(S.date)[s.id]; return {STT: i + 1, 'Họ tên': s.name, ID: s.id, 'Vị trí': s.pos, 'Trạng thái': m ? L.STATUS[m.s].label + (m.t ? ' ' + m.t : '') : '', 'Lý do': m?.r || ''}; })));
 
 // Nút ✕ xoá nhanh trong mọi ô nhập chữ
-const CLR = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([readonly]),textarea';
+const CLR = 'input:not(#date):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([readonly]),textarea';
 function addClears(root) {
   root.querySelectorAll?.(CLR).forEach(el => {
     if (el.parentElement.classList.contains('clr')) return;
