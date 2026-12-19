@@ -88,7 +88,15 @@ main{max-width:820px;margin:auto;padding:14px 12px}
 .chips button{border:1px solid var(--line);background:var(--chip);border-radius:20px;padding:6px 12px;min-height:36px;font-size:14px}
 .err{color:var(--acc);font-weight:600;font-size:14px;margin-top:8px;min-height:1em}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:14px}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:30;font-weight:600;max-width:90vw}
+.clr{position:relative;display:block}
+.clr>input,.clr>textarea{padding-right:46px!important}
+.clr>.x{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:42px;height:42px;border:0;background:none;color:var(--mute);font-size:20px;line-height:1;display:none;border-radius:50%}
+.clr>textarea+.x{top:6px;transform:none}
+.clr.has>.x{display:block}
+.fld .clr{margin-top:4px}.fld .clr>input,.fld .clr>textarea{margin-top:0}
+.toast button{margin-left:10px;background:none;border:2px solid currentColor;color:inherit;border-radius:8px;padding:4px 10px;font-weight:700;min-height:36px}
+.reset{background:none;border:0;color:var(--mute);text-decoration:underline;font-size:14px;min-height:44px;padding:0 4px;margin:-6px 0 4px}
+.toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:30;font-weight:600;max-width:90vw;display:flex;align-items:center;gap:4px;box-shadow:0 6px 20px #0005}
 .left b{text-decoration:line-through;color:var(--mute)}
 .preview img{width:100%;border-radius:8px;border:1px solid var(--line);margin-top:10px;background:#fff}
 .note{font-size:13px;color:var(--mute)}
@@ -256,7 +264,7 @@ async function loadDays(isos) {
 const marksOf = iso => S.days[iso] || (S.days[iso] = {});
 const activeStaff = iso => S.staff.filter(s => L.activeOn(s, iso));
 const byId = id => S.staff.find(s => s.id === id);
-function toast(msg) { const t = $('#toast'); t.innerHTML = `<div class="toast" role="status">${esc(msg)}</div>`; clearTimeout(toast.t); toast.t = setTimeout(() => t.innerHTML = '', 2600); }
+function toast(msg, act) { const t = $('#toast'); t.innerHTML = `<div class="toast" role="status">${esc(msg)}${act ? '<button id="undoBtn">Hoàn tác</button>' : ''}</div>`; toast.act = act; clearTimeout(toast.t); toast.t = setTimeout(() => { t.innerHTML = ''; toast.act = null; }, act ? 7000 : 2600); }
 function dateLabel(iso) { return `${L.weekday(iso)}, ${L.vnDate(iso)}${iso === today ? ' · Hôm nay' : ''}`; }
 const WHY = {pending: 'chưa bình chọn, cần xác nhận', time: 'thiếu giờ trễ/sớm', reason: 'thiếu lý do'};
 
@@ -295,7 +303,7 @@ function viewDay() {
   const issues = L.validate(mk), alerts = L.groupAlerts(S.staff, mk, iso);
   const stat = (n, l, hot) => `<div class="stat${hot && n ? ' hot' : ''}"><b>${n}</b><small>${l}</small></div>`;
   let h = `<div class="stats">${stat(c.present, 'Có mặt')}${stat(c.L, 'Trễ/Sớm')}${stat(c.E, 'Có phép')}${stat(c.U, 'Không phép', 1)}${stat(c.OFF, 'OFF')}${stat(c.Q, 'Chờ xác nhận', 1)}${stat(none, 'Chưa điểm', 1)}</div>
-  <div class="acts"><button class="btn pri" id="upBtn">${HAS_CLAUDE ? "📷 Tải ảnh “Chưa bình chọn”" : "📋 Dán tên “Chưa bình chọn”"}</button><button class="btn ok" id="allBtn" ${none ? '' : 'disabled'}>✔ Có mặt cho ${none} người còn lại</button></div>`;
+  <div class="acts"><button class="btn pri" id="upBtn">${HAS_CLAUDE ? "📷 Tải ảnh “Chưa bình chọn”" : "📋 Dán tên “Chưa bình chọn”"}</button><button class="btn ok" id="allBtn" ${none ? '' : 'disabled'}>✔ Có mặt cho ${none} người còn lại</button></div>${Object.keys(mk).length ? '<button class="reset" id="resetBtn">↺ Điểm danh lại ngày này</button>' : ''}`;
   h += viewScan();
   if (issues.length) h += `<div class="box bad"><h3>Cần xử lý (${issues.length})</h3><ul>${issues.map(i => `<li><button class="linkish" data-edit="${esc(i.id)}">${esc(byId(i.id)?.name)}</button> — ${WHY[i.why]}</li>`).join('')}</ul></div>`;
   if (alerts.length) h += `<div class="box warn"><h3>Cảnh báo thiếu người</h3><ul>${alerts.map(a => `<li>${esc(a.group)}: vắng ${a.absent}/${a.total} người (${Math.round(a.absent / a.total * 100)}%)</li>`).join('')}</ul></div>`;
@@ -382,7 +390,7 @@ function openMark(id) {
     if (!b) return;
     if (b.hasAttribute('data-close') && e.target === b) return closeSheet();
     if (b.dataset.st) { sync(); cur.s = b.dataset.st; draw(); (cur.s === 'L' ? $('#mt') : $('#mr'))?.focus(); }
-    else if (b.dataset.qr) { const r = $('#mr'); r.value = b.dataset.qr; cur.r = b.dataset.qr; }
+    else if (b.dataset.qr) { const r = $('#mr'); r.value = b.dataset.qr; cur.r = b.dataset.qr; r.dispatchEvent(new Event('input', {bubbles: true})); }
     else if (b.hasAttribute('data-clear')) { delete marksOf(S.date)[id]; saveDay(S.date); closeSheet(); render(); }
     else if (b.hasAttribute('data-save')) {
       sync();
@@ -409,7 +417,7 @@ function openStaff(id) {
   $('#sheet').onclick = e => {
     const b = e.target.closest('button,[data-close]'); if (!b) return;
     if ((b.hasAttribute('data-close') && e.target === b) || b.hasAttribute('data-x')) return closeSheet();
-    if (b.hasAttribute('data-quit')) { const el = $('#sf-left'), n = $('#sf-note'); if (el.value) { el.value = ''; if (/^(NV|OUT)$/i.test(n.value)) n.value = ''; b.textContent = '🚪 Báo nghỉ việc từ hôm nay'; } else { el.value = today; if (!n.value) n.value = 'NV'; b.textContent = '↩︎ Huỷ báo nghỉ việc'; } return; }
+    if (b.hasAttribute('data-quit')) { const el = $('#sf-left'), n = $('#sf-note'); if (el.value) { el.value = ''; if (/^(NV|OUT)$/i.test(n.value)) n.value = ''; b.textContent = '🚪 Báo nghỉ việc từ hôm nay'; } else { el.value = today; if (!n.value) n.value = 'NV'; b.textContent = '↩︎ Huỷ báo nghỉ việc'; } [el, n].forEach(x => x.dispatchEvent(new Event('input', {bubbles: true}))); return; }
     if (b.hasAttribute('data-del')) { if (b.dataset.sure) { S.staff = S.staff.filter(x => x.id !== s.id); delStaff(s.id); closeSheet(); render(); } else { b.dataset.sure = 1; b.textContent = 'Bấm lần nữa để xoá'; } return; }
     if (b.hasAttribute('data-save')) {
       for (const k of ['name', 'id', 'msnv', 'start', 'pos', 'note', 'left']) s[k] = $('#sf-' + k).value.trim();
@@ -456,6 +464,25 @@ function buildScan(names) {
   }
   S.scan = {rows}; render();
 }
+let undoMsg = null;
+function restoreDay(iso, marks) { S.days[iso] = {...marks}; saveDay(iso); render(); toast('Đã hoàn tác.'); }
+function openReset() {
+  const iso = S.date, mk = marksOf(iso), nP = Object.values(mk).filter(m => m.s === 'P').length, n = Object.keys(mk).length;
+  $('#sheet').innerHTML = `<div class="sheet-bg" data-close><div class="sheet" role="dialog" aria-modal="true" aria-label="Điểm danh lại"><h3>Điểm danh lại ${esc(dateLabel(iso))}</h3>
+    <div class="sub">Chọn phần muốn xoá. Có thể bấm Hoàn tác ngay sau đó.</div>
+    <button class="btn" data-r="P" style="width:100%;margin-bottom:8px;border:2px solid var(--line,#ccc);border-radius:12px;padding:10px" ${nP ? '' : 'disabled'}>Bỏ ${nP} dấu ✔ có mặt<br><small style="font-weight:400">Giữ OFF, phép, trễ, chờ xác nhận</small></button>
+    <button class="btn pri" data-r="all" style="width:100%;margin-bottom:8px">Xoá hết ${n} điểm danh của ngày</button>
+    <button class="btn" data-x style="width:100%">Huỷ</button></div></div>`;
+  $('#sheet').onclick = e => {
+    const b = e.target.closest('button,[data-close]'); if (!b) return;
+    if ((b.hasAttribute('data-close') && e.target === b) || b.hasAttribute('data-x')) return closeSheet();
+    if (!b.dataset.r) return;
+    const before = {...mk};
+    S.days[iso] = b.dataset.r === 'all' ? {} : Object.fromEntries(Object.entries(mk).filter(([, m]) => m.s !== 'P'));
+    saveDay(iso); closeSheet(); render();
+    toast(b.dataset.r === 'all' ? 'Đã xoá hết điểm danh ngày này.' : 'Đã bỏ các dấu có mặt.', () => restoreDay(iso, before));
+  };
+}
 function applyScan() {
   const rows = S.scan.rows;
   if (rows.some(r => r.pick === '')) return toast('Còn tên chưa chọn người.');
@@ -467,9 +494,10 @@ function applyScan() {
   saveAliases();
   const ids = rows.map(r => r.pick).filter(p => p && p !== 'ignore');
   const act = activeStaff(S.date).map(s => s.id);
+  const iso0 = S.date, before0 = {...marksOf(iso0)};
   S.days[S.date] = L.applyNotVoted(marksOf(S.date), act, ids);
-  saveDay(S.date); S.scan = null; render();
-  toast(`Đã đánh dấu ${ids.length} người chờ xác nhận, còn lại có mặt.`);
+  saveDay(S.date); S.scan = null; render(); undoMsg = () => restoreDay(iso0, before0);
+  toast(`Đã đánh dấu ${ids.length} người chờ xác nhận, còn lại có mặt.`, undoMsg);
 }
 
 // ---------- Ảnh báo cáo ----------
@@ -589,6 +617,7 @@ async function setDate(iso) {
 $('#prev').onclick = () => setDate(L.addDays(S.date, -1));
 $('#next').onclick = () => setDate(L.addDays(S.date, 1));
 $('#date').onchange = e => setDate(e.target.value);
+$('#toast').onclick = e => { if (e.target.id === 'undoBtn' && toast.act) { const f = toast.act; toast.act = null; $('#toast').innerHTML = ''; f(); } };
 $('#sync').onclick = e => { if (e.target.id === 'retry') retryAll(); };
 document.querySelector('nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); scrollTo(0, 0); } };
 $('#shots').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) readShots(f); };
@@ -610,7 +639,8 @@ $('#main').addEventListener('click', e => {
     saveDay(S.date); render();
   }
   else if (b.id === 'upBtn') { if (HAS_CLAUDE) $('#shots').click(); else { S.scan = {paste: true}; render(); $('#namesTxt')?.focus(); } }
-  else if (b.id === 'allBtn') { S.days[S.date] = L.fillPresent(marksOf(S.date), activeStaff(S.date).map(s => s.id)); saveDay(S.date); render(); }
+  else if (b.id === 'resetBtn') openReset();
+  else if (b.id === 'allBtn') { const iso = S.date, before = {...marksOf(iso)}; S.days[S.date] = L.fillPresent(marksOf(S.date), activeStaff(S.date).map(s => s.id)); saveDay(S.date); render(); toast('Đã tích có mặt cho người còn lại.', () => restoreDay(iso, before)); }
   else if (b.id === 'scanClose') { S.scan = null; render(); }
   else if (b.id === 'scanApply') applyScan();
   else if (b.id === 'namesGo') { const v = $('#namesTxt').value.split(/\n/).map(x => x.trim()).filter(Boolean); if (!v.length) return toast('Chưa có tên nào.'); buildScan(v); }
@@ -642,6 +672,30 @@ $('#main').addEventListener('click', e => {
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').innerHTML) closeSheet(); });
 addEventListener('claude:export', e => e.detail.setRows('#main', activeStaff(S.date).map((s, i) => { const m = marksOf(S.date)[s.id]; return {STT: i + 1, 'Họ tên': s.name, ID: s.id, 'Vị trí': s.pos, 'Trạng thái': m ? L.STATUS[m.s].label + (m.t ? ' ' + m.t : '') : '', 'Lý do': m?.r || ''}; })));
+
+// Nút ✕ xoá nhanh trong mọi ô nhập chữ
+const CLR = 'input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([readonly]),textarea';
+function addClears(root) {
+  root.querySelectorAll?.(CLR).forEach(el => {
+    if (el.parentElement.classList.contains('clr')) return;
+    const w = document.createElement('span'); w.className = 'clr';
+    el.replaceWith(w); w.appendChild(el);
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Xoá nội dung ô');
+    w.appendChild(x);
+    w.classList.toggle('has', !!el.value);
+  });
+}
+document.addEventListener('input', e => { const w = e.target.parentElement; if (w?.classList.contains('clr')) w.classList.toggle('has', !!e.target.value); }, true);
+document.addEventListener('change', e => { const w = e.target.parentElement; if (w?.classList.contains('clr')) w.classList.toggle('has', !!e.target.value); }, true);
+document.addEventListener('click', e => {
+  const x = e.target.closest('.clr>.x'); if (!x) return;
+  e.preventDefault(); e.stopPropagation();
+  const el = x.previousElementSibling; el.value = ''; x.parentElement.classList.remove('has');
+  el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true}));
+  const again = el.id && document.getElementById(el.id); (again || el).focus();
+}, true);
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && addClears(n.matches?.(CLR) ? n.parentElement : n)))).observe(document.body, {childList: true, subtree: true});
+addClears(document);
 
 connect();
 }
