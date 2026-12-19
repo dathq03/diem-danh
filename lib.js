@@ -147,3 +147,13 @@ export const dateOf = iso => { const [y, m, d] = iso.split('-').map(Number); ret
 export const addDays = (iso, n) => { const d = dateOf(iso); d.setDate(d.getDate() + n); return isoOf(d); };
 export const weekday = iso => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][dateOf(iso).getDay()];
 export const vnDate = iso => iso ? iso.split('-').reverse().join('/') : '';
+
+// Kỳ công: tháng M gồm ngày 21 tháng trước → ngày 20 tháng M.
+export function periodOf(iso) {
+  const [y0, m0, d] = iso.split('-').map(Number);
+  let y = y0, m = d >= 21 ? m0 + 1 : m0;
+  if (m === 13) { m = 1; y++; }
+  const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
+  const p2 = n => String(n).padStart(2, '0');
+  return {y, m, start: `${py}-${p2(pm)}-21`, end: `${y}-${p2(m)}-20`};
+}

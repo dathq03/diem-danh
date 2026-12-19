@@ -171,7 +171,7 @@ function write(path, dataFn, delay = 500) {
     if (key === 'staff') {
       const q = [...staffQ]; staffQ.clear();
       const up = q.filter(([, v]) => v).map(([, v]) => v), del = q.filter(([, v]) => !v).map(([id]) => id);
-      run(key, async () => { if (up.length) await api('saveStaff', {staff: up}); for (const id of del) await api('deleteStaff', {id}); });
+      const from = S.date; run(key, async () => { if (up.length) await api('saveStaff', {staff: up, from}); for (const id of del) await api('deleteStaff', {id, from}); });
     } else if (path.startsWith('days/')) { const iso = path.slice(5), marks = dataFn().marks; run(key, () => api('saveDay', {date: iso, marks})); }
     else if (path === 'config/aliases') { const map = dataFn().map; run(key, () => api('saveAliases', {map})); }
   }, key === 'staff' ? 400 : delay);
@@ -206,8 +206,8 @@ async function connect() {
 async function openSheet() {
   S.mode = 'sheet'; S.setup = null; S.loaded = false; S.offline = null; render();
   try {
-    const d = await api('load');
-    S.staff = d.staff || []; S.aliases = d.aliases || {}; sortStaff();
+    const d = await api('load', {date: S.date});
+    S.staff = d.staff || []; S.aliases = d.aliases || {}; S.period = d.period; sortStaff();
     S.loaded = true; syncLabel(); watchDay();
   } catch (e) {
     S.mode = 'none'; S.loaded = true;
@@ -346,7 +346,7 @@ function viewStaff() {
   const row = s => `<div class="row ${s.left ? 'left' : ''}"><button class="who" data-staff="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.msnv || '')} · ID ${esc(s.id)} · ${esc(s.pos)} · vào ${esc(L.vnDate(s.start))}${s.left ? ' · nghỉ ' + esc(L.vnDate(s.left)) : ''}${s.note ? ' · ' + esc(s.note) : ''}</small></button></div>`;
   return `<div class="acts"><button class="btn pri" data-staff="new">＋ Thêm nhân viên</button><button class="btn" id="pasteBtn">📋 Dán từ Excel</button></div>
   ${S.pasteOpen ? `<div class="box"><h3>Dán danh sách từ Excel</h3><p class="note">Copy các cột <b>STT (nếu có), MSNV, ID, Họ và tên, Ngày vào, Vị trí, NOTE1</b> rồi dán vào đây. Người trùng ID sẽ được cập nhật. Ai có NOTE1 là <b>OUT</b> hoặc <b>NV</b> được tính là đã nghỉ việc từ hôm nay (sửa lại ngày nghỉ trong từng người nếu cần).</p><label class="fld">Dữ liệu<textarea id="pasteTxt" style="min-height:140px"></textarea></label><div class="row2"><button class="btn" id="pasteClose">Huỷ</button><button class="btn pri" id="pasteGo">Nhập</button></div></div>` : ''}
-  ${S.mode === 'sheet' ? `<div class="box"><h3>Nơi lưu dữ liệu</h3><p class="note">Google Sheets (trang tính NhanVien, DiemDanh, BiDanh). Không lưu gì trên điện thoại.</p><button class="btn" id="logout" style="width:100%">Đăng xuất / đổi PIN</button></div>` : ''}
+  ${S.mode === 'sheet' ? `<div class="box"><h3>Sheet “${esc(S.period?.sheet || '')}”</h3><p class="note">Kỳ công tháng ${esc(S.period?.m)}/${esc(S.period?.y)}: ${esc(L.vnDate(S.period?.start))} → ${esc(L.vnDate(S.period?.end))}. Thêm người hoặc báo nghỉ ở đây sẽ ghi vào sheet tháng này và các tháng sau đã có. Tháng mới được tạo tự động từ sheet tháng trước. Không lưu gì trên điện thoại.</p><button class="btn" id="logout" style="width:100%">Đăng xuất / đổi PIN</button></div>` : ''}
   <div class="grp"><h2>Đang làm việc</h2><small>${act.length} người · ${activeStaff(iso).length} đi làm ngày ${esc(L.vnDate(iso))}</small></div>
   <div class="list">${act.map(row).join('') || '<div class="empty">Chưa có ai.</div>'}</div>
   ${left.length ? `<div class="grp"><h2>Đã nghỉ việc</h2><small>${left.length} người</small></div><div class="list">${left.map(row).join('')}</div>` : ''}`;
@@ -401,12 +401,14 @@ function openStaff(id) {
   $('#sheet').innerHTML = `<div class="sheet-bg" data-close><div class="sheet" role="dialog" aria-modal="true" aria-label="Nhân viên"><h3>${isNew ? 'Thêm nhân viên' : esc(s.name)}</h3>
     ${f('name', 'Họ và tên')}${f('id', 'ID', 'text', isNew ? 'inputmode="numeric"' : 'readonly')}${f('msnv', 'MSNV')}${f('start', 'Ngày vào', 'date')}${f('pos', 'Vị trí', 'text', 'list="poslist"')}${f('note', 'NOTE1 (vd: Thời vụ tết)')}
     <datalist id="poslist">${[...new Set(S.staff.map(x => x.pos))].map(p => `<option value="${esc(p)}">`).join('')}</datalist>
-    ${f('left', 'Ngày nghỉ việc (để trống nếu đang làm)', 'date')}
+    ${f('left', 'Ngày nghỉ việc (từ ngày này không còn hiện trong danh sách)', 'date')}
+    ${isNew ? '' : `<button class="btn" data-quit style="width:100%;margin-top:8px">${s.left ? '↩︎ Huỷ báo nghỉ việc' : '🚪 Báo nghỉ việc từ hôm nay'}</button>`}
     <div class="err" id="serr"></div>
     <div class="row2">${isNew ? '<button class="btn" data-x>Huỷ</button>' : '<button class="btn" data-del>Xoá hẳn</button>'}<button class="btn pri" data-save>Lưu</button></div></div></div>`;
   $('#sheet').onclick = e => {
     const b = e.target.closest('button,[data-close]'); if (!b) return;
     if ((b.hasAttribute('data-close') && e.target === b) || b.hasAttribute('data-x')) return closeSheet();
+    if (b.hasAttribute('data-quit')) { const el = $('#sf-left'), n = $('#sf-note'); if (el.value) { el.value = ''; if (/^(NV|OUT)$/i.test(n.value)) n.value = ''; b.textContent = '🚪 Báo nghỉ việc từ hôm nay'; } else { el.value = today; if (!n.value) n.value = 'NV'; b.textContent = '↩︎ Huỷ báo nghỉ việc'; } return; }
     if (b.hasAttribute('data-del')) { if (b.dataset.sure) { S.staff = S.staff.filter(x => x.id !== s.id); delStaff(s.id); closeSheet(); render(); } else { b.dataset.sure = 1; b.textContent = 'Bấm lần nữa để xoá'; } return; }
     if (b.hasAttribute('data-save')) {
       for (const k of ['name', 'id', 'msnv', 'start', 'pos', 'note', 'left']) s[k] = $('#sf-' + k).value.trim();
@@ -572,7 +574,17 @@ async function downloadReport() {
 }
 
 // ---------- Sự kiện ----------
-function setDate(iso) { if (!iso) return; S.date = iso; S.scan = null; S.report = null; watchDay(); render(); }
+async function setDate(iso) {
+  if (!iso) return;
+  S.date = iso; S.scan = null; S.report = null;
+  if (S.mode === 'sheet' && S.period && L.periodOf(iso).start !== S.period.start) {
+    S.loaded = false; render();
+    try { const d = await api('load', {date: iso}); S.staff = d.staff || []; S.period = d.period; sortStaff(); }
+    catch { toast('Không tải được danh sách tháng này — kiểm tra mạng.'); }
+    S.loaded = true;
+  }
+  watchDay(); render();
+}
 $('#prev').onclick = () => setDate(L.addDays(S.date, -1));
 $('#next').onclick = () => setDate(L.addDays(S.date, 1));
 $('#date').onchange = e => setDate(e.target.value);
