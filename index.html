@@ -114,7 +114,6 @@ main{max-width:820px;margin:auto;padding:14px 12px}
 </header>
 <main id="main"></main>
 <input type="file" id="shots" accept="image/*" multiple hidden>
-<input type="file" id="bkFile" accept="application/json,.json" hidden>
 <div id="sheet"></div>
 <div id="toast"></div>
 
@@ -125,30 +124,59 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = L.isoOf(new Date());
 const HAS_CLAUDE = !!(window.claude && window.claude.use);
-const LS = 'dd-hdula-v1';
 
-const S = {tab: 'day', date: today, staff: [], days: {}, aliases: {}, q: '', scan: null, report: null, mode: 'local', loaded: false};
+const S = {tab: 'day', date: today, staff: [], days: {}, aliases: {}, q: '', scan: null, report: null, mode: 'none', loaded: false, setup: null, offline: null};
 
-// ---------- Lưu trữ ----------
-let db = null, dayUnsub = null;
-const timers = {}, chains = {}, pending = new Set();
-function loadLocal() {
-  try { const d = JSON.parse(localStorage.getItem(LS) || '{}'); S.staff = d.staff || []; S.days = d.days || {}; S.aliases = d.aliases || {}; } catch {}
+// ---------- Lưu trữ (chỉ trực tuyến) ----------
+// Bản GitHub: Google Sheets qua Apps Script. Bản claude.ai: db. Không lưu dữ liệu điểm danh trên máy.
+const SHEET_URL = '';          // URL ứng dụng web Apps Script (…/exec); để trống thì app hỏi khi mở
+const CONN = 'dd-conn';        // chỉ ghi nhớ URL + PIN (nếu người dùng chọn), không có dữ liệu
+let db = null, dayUnsub = null, conn = null;
+const timers = {}, chains = {}, pending = new Set(), staffQ = new Map(), failed = new Map();
+let inflight = 0;
+
+function readConn() { try { return JSON.parse(localStorage.getItem(CONN) || 'null'); } catch { return null; } }
+function keepConn(c, remember) { try { remember ? localStorage.setItem(CONN, JSON.stringify(c)) : localStorage.removeItem(CONN); } catch {} }
+
+async function api(action, body = {}) {
+  let res;
+  try {
+    res = await fetch(conn.url, {method: 'POST', body: JSON.stringify({...body, action, pin: conn.pin})});
+  } catch { throw {code: 'net'}; }
+  let j; try { j = await res.json(); } catch { throw {code: 'bad'}; }
+  if (!j.ok) throw {code: j.error === 'PIN' ? 'pin' : 'server', message: j.error};
+  return j.data;
 }
-function saveLocal() {
-  try { localStorage.setItem(LS, JSON.stringify({staff: S.staff, days: S.days, aliases: S.aliases})); } catch {}
+
+function syncLabel() {
+  const el = $('#sync');
+  if (failed.size) { el.innerHTML = '<button class="linkish" id="retry" style="color:#ffb4a5">⚠ Chưa lưu được — bấm để thử lại</button>'; return; }
+  el.textContent = inflight || pending.size ? 'Đang lưu…' : S.mode === 'sheet' ? 'Đã lưu lên Google Sheets' : '';
+}
+function run(key, fn) {
+  inflight++; syncLabel();
+  chains[key] = (chains[key] || Promise.resolve()).then(fn).then(() => { failed.delete(key); }, e => {
+    failed.set(key, fn);
+    toast(e.code === 'net' ? 'Mất mạng — chưa lưu được.' : e.code === 'quota_exceeded' ? 'Bộ nhớ đã đầy, không lưu được.' : e.code === 'pin' ? 'Sai PIN — chưa lưu được.' : 'Chưa lưu được, thử lại sau.');
+  }).finally(() => { inflight--; if (!timers[key]) pending.delete(key); syncLabel(); });
 }
 function write(path, dataFn, delay = 500) {
-  if (!db) { saveLocal(); return; }
-  clearTimeout(timers[path]); pending.add(path);
-  timers[path] = setTimeout(() => {
-    const data = dataFn();
-    chains[path] = (chains[path] || Promise.resolve()).then(() => data === null ? db.doc(path).delete() : db.doc(path).set(data))
-      .catch(e => toast(e.code === 'quota_exceeded' ? 'Bộ nhớ đã đầy, không lưu được.' : 'Chưa lưu được, thử lại sau.'))
-      .finally(() => { if (!timers[path]) pending.delete(path); });
-    timers[path] = null;
-  }, delay);
+  if (S.mode === 'none') return;
+  const key = S.mode === 'sheet' && path.startsWith('staff/') ? 'staff' : path;
+  if (key === 'staff') staffQ.set(path.slice(6), dataFn());
+  clearTimeout(timers[key]); pending.add(key); syncLabel();
+  timers[key] = setTimeout(() => {
+    timers[key] = null;
+    if (S.mode === 'db') { const data = dataFn(); run(key, () => data === null ? db.doc(path).delete() : db.doc(path).set(data)); return; }
+    if (key === 'staff') {
+      const q = [...staffQ]; staffQ.clear();
+      const up = q.filter(([, v]) => v).map(([, v]) => v), del = q.filter(([, v]) => !v).map(([id]) => id);
+      run(key, async () => { if (up.length) await api('saveStaff', {staff: up}); for (const id of del) await api('deleteStaff', {id}); });
+    } else if (path.startsWith('days/')) { const iso = path.slice(5), marks = dataFn().marks; run(key, () => api('saveDay', {date: iso, marks})); }
+    else if (path === 'config/aliases') { const map = dataFn().map; run(key, () => api('saveAliases', {map})); }
+  }, key === 'staff' ? 400 : delay);
 }
+function retryAll() { const f = [...failed]; failed.clear(); f.forEach(([k, fn]) => run(k, fn)); }
 const saveDay = iso => write('days/' + iso, () => ({marks: S.days[iso] || {}}));
 const saveStaff = s => write('staff/' + s.id, () => ({...s}), 0);
 const delStaff = id => write('staff/' + id, () => null, 0);
@@ -157,12 +185,15 @@ const saveAliases = () => write('config/aliases', () => ({map: S.aliases}));
 function sortStaff() { S.staff.sort((a, b) => (a.ord ?? 9e9) - (b.ord ?? 9e9) || a.name.localeCompare(b.name, 'vi')); }
 
 async function connect() {
-  loadLocal(); sortStaff(); render();
-  const use = window.claude?.use;
-  if (!use) { S.loaded = true; $('#sync').textContent = 'Lưu trên máy này'; render(); return; }
+  render();
+  if (!HAS_CLAUDE) {
+    conn = readConn() || (SHEET_URL ? {url: SHEET_URL, pin: ''} : null);
+    if (!conn || !conn.pin) { S.setup = {url: conn?.url || SHEET_URL}; render(); return; }
+    return openSheet();
+  }
   const t = setTimeout(() => { if (!S.loaded) { $('#sync').textContent = 'Chưa kết nối được dữ liệu'; } }, 10000);
-  db = await use('db').catch(() => null);
-  if (!db) { clearTimeout(t); S.loaded = true; $('#sync').textContent = 'Lưu trên máy này'; render(); return; }
+  db = await window.claude.use('db').catch(() => null);
+  if (!db) { clearTimeout(t); S.mode = 'none'; S.loaded = true; S.offline = 'Không kết nối được nơi lưu dữ liệu. Hãy đăng nhập Claude rồi mở lại trang.'; render(); return; }
   S.mode = 'db';
   db.collection('staff').onSnapshot(snap => {
     S.staff = snap.docs.map(d => ({...d.data()})); sortStaff();
@@ -172,21 +203,52 @@ async function connect() {
   db.doc('config/aliases').onSnapshot(s => { S.aliases = {...(s.data()?.map || {})}; }, () => {});
   watchDay();
 }
-function watchDay() {
-  if (!db) return;
-  dayUnsub?.();
+async function openSheet() {
+  S.mode = 'sheet'; S.setup = null; S.loaded = false; S.offline = null; render();
+  try {
+    const d = await api('load');
+    S.staff = d.staff || []; S.aliases = d.aliases || {}; sortStaff();
+    S.loaded = true; syncLabel(); watchDay();
+  } catch (e) {
+    S.mode = 'none'; S.loaded = true;
+    if (e.code === 'pin') { S.setup = {url: conn.url, err: 'Sai PIN, hoặc chưa đổi PIN trong Apps Script.'}; }
+    else if (e.code === 'net') S.offline = 'Không có mạng hoặc không kết nối được Google Sheets.';
+    else { S.setup = {url: conn.url, err: 'Không đọc được dữ liệu. Kiểm tra lại URL (phải kết thúc bằng /exec) và quyền “Bất kỳ ai”.'}; }
+    render();
+  }
+}
+const dayReady = {};
+async function watchDay() {
   const iso = S.date;
-  dayUnsub = db.doc('days/' + iso).onSnapshot(s => {
-    if (pending.has('days/' + iso)) return;
-    S.days[iso] = {...(s.data()?.marks || {})}; render();
-  }, () => {});
+  if (S.mode === 'db') {
+    dayUnsub?.();
+    dayUnsub = db.doc('days/' + iso).onSnapshot(s => {
+      if (pending.has('days/' + iso)) return;
+      S.days[iso] = {...(s.data()?.marks || {})}; dayReady[iso] = 1; render();
+    }, () => {});
+    return;
+  }
+  if (S.mode !== 'sheet') return;
+  if (!pending.has('days/' + iso)) dayReady[iso] = 0;
+  render();
+  try {
+    const d = await api('getDays', {dates: [iso]});
+    if (!pending.has('days/' + iso)) S.days[iso] = d.days[iso] || {};
+    dayReady[iso] = 1;
+  } catch (e) { dayReady[iso] = -1; }
+  if (S.date === iso) render();
 }
 async function loadDays(isos) {
-  if (!db) return;
-  await Promise.all(isos.filter(i => i !== S.date).map(async i => {
-    const s = await db.doc('days/' + i).get().catch(() => null);
-    if (s) S.days[i] = {...(s.data()?.marks || {})};
-  }));
+  const need = isos.filter(i => !pending.has('days/' + i));
+  if (S.mode === 'sheet') {
+    const d = await api('getDays', {dates: need});
+    for (const i of need) { S.days[i] = d.days[i] || {}; dayReady[i] = 1; }
+  } else if (S.mode === 'db') {
+    await Promise.all(need.filter(i => i !== S.date).map(async i => {
+      const s = await db.doc('days/' + i).get().catch(() => null);
+      if (s) S.days[i] = {...(s.data()?.marks || {})};
+    }));
+  }
 }
 
 // ---------- Tiện ích ----------
@@ -203,13 +265,28 @@ function render() {
   $('#date').value = S.date;
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
   const m = $('#main');
-  if (!S.loaded && !S.staff.length) { m.innerHTML = '<div class="empty"><span class="spin"></span> Đang tải dữ liệu…</div>'; return; }
+  if (S.setup) { m.innerHTML = viewSetup(); return; }
+  if (S.offline) { m.innerHTML = `<div class="box bad"><h3>Chưa kết nối được</h3><p>${esc(S.offline)}</p><button class="btn pri" id="reconnect" style="width:100%">Thử lại</button></div>`; return; }
+  if (!S.loaded) { m.innerHTML = '<div class="empty"><span class="spin"></span> Đang tải dữ liệu…</div>'; return; }
   m.innerHTML = S.tab === 'day' ? viewDay() : S.tab === 'staff' ? viewStaff() : viewReport();
   if (S.tab === 'day') { const q = $('#q'); if (q && S.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 }
 
+function viewSetup() {
+  const st = S.setup;
+  return `<div class="box"><h3>Kết nối Google Sheets</h3><p class="note">Dữ liệu chỉ lưu trong file Google Sheets của bạn, không lưu trên điện thoại.</p>
+  ${SHEET_URL ? '' : `<label class="fld">URL ứng dụng web (kết thúc bằng /exec)<input id="cUrl" type="url" inputmode="url" autocomplete="off" value="${esc(st.url || '')}" placeholder="https://script.google.com/macros/s/…/exec"></label>`}
+  <label class="fld">Mã PIN<input id="cPin" type="password" autocomplete="current-password"></label>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="cRem" checked style="width:22px;height:22px"> Ghi nhớ PIN trên máy này (không lưu dữ liệu)</label>
+  <div class="err">${esc(st.err || '')}</div>
+  <button class="btn pri" id="cGo" style="width:100%;margin-top:8px">Kết nối</button></div>`;
+}
+
 function viewDay() {
   const iso = S.date, act = activeStaff(iso), marks = marksOf(iso);
+  if (S.mode === 'sheet' && dayReady[iso] !== 1) return dayReady[iso] === -1
+    ? `<div class="box bad"><h3>Không tải được ngày ${esc(L.vnDate(iso))}</h3><button class="btn pri" id="reloadDay" style="width:100%">Thử lại</button></div>`
+    : `<div class="empty"><span class="spin"></span> Đang tải điểm danh ${esc(L.vnDate(iso))}…</div>`;
   if (!S.staff.length) return `<div class="box"><h3>Chưa có nhân viên</h3><p>Vào tab <b>Nhân viên</b> và dán danh sách từ Excel để bắt đầu.</p><button class="btn pri" data-go="staff">Thêm nhân viên</button></div>`;
   const ids = new Set(act.map(s => s.id));
   const mk = Object.fromEntries(Object.entries(marks).filter(([k]) => ids.has(k)));
@@ -269,7 +346,7 @@ function viewStaff() {
   const row = s => `<div class="row ${s.left ? 'left' : ''}"><button class="who" data-staff="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.msnv || '')} · ID ${esc(s.id)} · ${esc(s.pos)} · vào ${esc(L.vnDate(s.start))}${s.left ? ' · nghỉ ' + esc(L.vnDate(s.left)) : ''}${s.note ? ' · ' + esc(s.note) : ''}</small></button></div>`;
   return `<div class="acts"><button class="btn pri" data-staff="new">＋ Thêm nhân viên</button><button class="btn" id="pasteBtn">📋 Dán từ Excel</button></div>
   ${S.pasteOpen ? `<div class="box"><h3>Dán danh sách từ Excel</h3><p class="note">Copy các cột <b>STT (nếu có), MSNV, ID, Họ và tên, Ngày vào, Vị trí, NOTE1</b> rồi dán vào đây. Người trùng ID sẽ được cập nhật. Ai có NOTE1 là <b>OUT</b> hoặc <b>NV</b> được tính là đã nghỉ việc từ hôm nay (sửa lại ngày nghỉ trong từng người nếu cần).</p><label class="fld">Dữ liệu<textarea id="pasteTxt" style="min-height:140px"></textarea></label><div class="row2"><button class="btn" id="pasteClose">Huỷ</button><button class="btn pri" id="pasteGo">Nhập</button></div></div>` : ''}
-  ${S.mode === 'local' ? `<div class="box"><h3>Sao lưu dữ liệu</h3><p class="note">Dữ liệu chỉ nằm trên điện thoại này (trong trình duyệt). Nên sao lưu mỗi tuần, gửi file vào Zalo “Cloud của tôi”. Đừng xoá dữ liệu duyệt web của Safari.</p><div class="row2"><button class="btn" id="bkSave">⬇️ Sao lưu</button><button class="btn" id="bkLoad">⬆️ Khôi phục</button></div></div>` : ''}
+  ${S.mode === 'sheet' ? `<div class="box"><h3>Nơi lưu dữ liệu</h3><p class="note">Google Sheets (trang tính NhanVien, DiemDanh, BiDanh). Không lưu gì trên điện thoại.</p><button class="btn" id="logout" style="width:100%">Đăng xuất / đổi PIN</button></div>` : ''}
   <div class="grp"><h2>Đang làm việc</h2><small>${act.length} người · ${activeStaff(iso).length} đi làm ngày ${esc(L.vnDate(iso))}</small></div>
   <div class="list">${act.map(row).join('') || '<div class="empty">Chưa có ai.</div>'}</div>
   ${left.length ? `<div class="grp"><h2>Đã nghỉ việc</h2><small>${left.length} người</small></div><div class="list">${left.map(row).join('')}</div>` : ''}`;
@@ -330,7 +407,7 @@ function openStaff(id) {
   $('#sheet').onclick = e => {
     const b = e.target.closest('button,[data-close]'); if (!b) return;
     if ((b.hasAttribute('data-close') && e.target === b) || b.hasAttribute('data-x')) return closeSheet();
-    if (b.hasAttribute('data-del')) { if (b.dataset.sure) { S.staff = S.staff.filter(x => x.id !== s.id); delStaff(s.id); saveLocal(); closeSheet(); render(); } else { b.dataset.sure = 1; b.textContent = 'Bấm lần nữa để xoá'; } return; }
+    if (b.hasAttribute('data-del')) { if (b.dataset.sure) { S.staff = S.staff.filter(x => x.id !== s.id); delStaff(s.id); closeSheet(); render(); } else { b.dataset.sure = 1; b.textContent = 'Bấm lần nữa để xoá'; } return; }
     if (b.hasAttribute('data-save')) {
       for (const k of ['name', 'id', 'msnv', 'start', 'pos', 'note', 'left']) s[k] = $('#sf-' + k).value.trim();
       if (!s.name || !/^\d{3,9}$/.test(s.id)) return $('#serr').textContent = 'Cần họ tên và ID (chỉ gồm số).';
@@ -338,7 +415,7 @@ function openStaff(id) {
       if (!s.left) delete s.left;
       if (isNew) { s.ord = Math.max(0, ...S.staff.map(x => x.ord || 0)) + 1; S.staff.push(s); }
       else { const o = byId(s.id); Object.assign(o, s); if (!s.left) delete o.left; }
-      sortStaff(); saveStaff(byId(s.id)); saveLocal(); closeSheet(); render();
+      sortStaff(); saveStaff(byId(s.id)); closeSheet(); render();
     }
   };
 }
@@ -396,7 +473,7 @@ function applyScan() {
 async function makeReport() {
   S.report = {busy: 1}; render();
   const days = [0, 1, 2, 3].map(n => L.addDays(S.date, n));
-  await loadDays(days);
+  try { await loadDays(days); } catch { S.report = null; render(); return toast('Không tải được dữ liệu báo cáo — kiểm tra mạng.'); }
   try { await document.fonts.load('600 16px "Be Vietnam Pro"'); await document.fonts.load('700 16px "Be Vietnam Pro"'); } catch {}
   const blob = await drawReport(days);
   if (S.report?.url) URL.revokeObjectURL(S.report.url);
@@ -499,16 +576,8 @@ function setDate(iso) { if (!iso) return; S.date = iso; S.scan = null; S.report 
 $('#prev').onclick = () => setDate(L.addDays(S.date, -1));
 $('#next').onclick = () => setDate(L.addDays(S.date, 1));
 $('#date').onchange = e => setDate(e.target.value);
+$('#sync').onclick = e => { if (e.target.id === 'retry') retryAll(); };
 document.querySelector('nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; render(); scrollTo(0, 0); } };
-$('#bkFile').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  try {
-    const d = JSON.parse(await f.text());
-    if (!Array.isArray(d.staff) || typeof d.days !== 'object') throw 0;
-    S.staff = d.staff; S.days = d.days || {}; S.aliases = d.aliases || {}; sortStaff(); saveLocal(); render();
-    toast(`Đã khôi phục ${S.staff.length} nhân viên, ${Object.keys(S.days).length} ngày.`);
-  } catch { toast('File sao lưu không hợp lệ.'); }
-};
 $('#shots').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) readShots(f); };
 $('#main').addEventListener('input', e => {
   if (e.target.id === 'q') { S.q = e.target.value; S.focusQ = true; render(); S.focusQ = false; }
@@ -543,12 +612,19 @@ $('#main').addEventListener('click', e => {
       if (old) { if (old.left && r.left) r.left = old.left; Object.assign(old, r); upd++; saveStaff(old); }
       else { const s = {...r, ord: ++ord}; S.staff.push(s); add++; saveStaff(s); }
     }
-    sortStaff(); saveLocal(); S.pasteOpen = false; render(); toast(`Thêm ${add}, cập nhật ${upd} nhân viên.`);
+    sortStaff(); S.pasteOpen = false; render(); toast(`Thêm ${add}, cập nhật ${upd} nhân viên.`);
   }
   else if (b.id === 'mkReport' || b.id === 'mkReport2') makeReport();
   else if (b.id === 'dlReport') downloadReport();
-  else if (b.id === 'bkSave') saveFile(`diem-danh-sao-luu-${today}.json`, new Blob([JSON.stringify({v: 1, staff: S.staff, days: S.days, aliases: S.aliases})], {type: 'application/json'}), 'application/json');
-  else if (b.id === 'bkLoad') $('#bkFile').click();
+  else if (b.id === 'cGo') {
+    const url = SHEET_URL || $('#cUrl').value.trim(), pin = $('#cPin').value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) { S.setup = {url, err: 'URL phải bắt đầu bằng https://script.google.com/'}; return render(); }
+    if (!pin) { S.setup = {url, err: 'Nhập mã PIN.'}; return render(); }
+    conn = {url, pin}; keepConn(conn, $('#cRem').checked); openSheet();
+  }
+  else if (b.id === 'logout') { keepConn(null, false); conn = null; S.mode = 'none'; S.staff = []; S.days = {}; S.aliases = {}; S.setup = {url: SHEET_URL}; render(); }
+  else if (b.id === 'reconnect') { S.offline = null; HAS_CLAUDE ? connect() : openSheet(); }
+  else if (b.id === 'reloadDay') watchDay();
 });
 addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').innerHTML) closeSheet(); });
 addEventListener('claude:export', e => e.detail.setRows('#main', activeStaff(S.date).map((s, i) => { const m = marksOf(S.date)[s.id]; return {STT: i + 1, 'Họ tên': s.name, ID: s.id, 'Vị trí': s.pos, 'Trạng thái': m ? L.STATUS[m.s].label + (m.t ? ' ' + m.t : '') : '', 'Lý do': m?.r || ''}; })));
