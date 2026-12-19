@@ -171,7 +171,32 @@ function colName(c) { let s = ''; while (c > 0) { const m = (c - 1) % 26; s = St
 function load(iso) {
   const p = periodOf(iso), sh = ensureSheet(p), L = layout(sh);
   const staff = readRows(sh, L).map(r => staffOf(r, L)).filter(Boolean);
-  return {staff: staff, aliases: readAliases(), period: {y: p.y, m: p.m, start: p.start, end: p.end, sheet: sh.getName()}};
+  return {staff: staff, aliases: readAliases(), reasons: readReasons(p), period: {y: p.y, m: p.m, start: p.start, end: p.end, sheet: sh.getName()}};
+}
+
+/** Lý do đã từng nhập (ghi chú trong ô ngày) ở tháng này và 2 tháng trước → [{r, n, ids}] để gợi ý. */
+function readReasons(p) {
+  const map = {};
+  try {
+    monthSheets().filter(x => x.key <= p.key && x.key > p.key - 3).forEach(x => {
+      const sh = x.sh, L = layout(sh), cols = L.dayCols;
+      if (!cols.length || L.last < L.first) return;
+      const rows = readRows(sh, L), n = L.last - L.first + 1;
+      const notes = sh.getRange(L.first, cols[0], n, cols[cols.length - 1] - cols[0] + 1).getNotes();
+      rows.forEach((r, i) => {
+        const st = staffOf(r, L);
+        if (!st) return;
+        notes[i].forEach(t => {
+          const v = String(t || '').trim();
+          if (!v) return;
+          const k = v.toLowerCase().replace(/\s+/g, ' ');
+          const e = map[k] || (map[k] = {r: v, n: 0, ids: {}});
+          e.n++; e.ids[st.id] = (e.ids[st.id] || 0) + 1;
+        });
+      });
+    });
+  } catch (e) { /* gợi ý không bắt buộc */ }
+  return Object.keys(map).map(k => map[k]).sort((a, b) => b.n - a.n).slice(0, 80);
 }
 
 function parseCell(v, note) {

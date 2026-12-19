@@ -133,7 +133,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const today = L.isoOf(new Date());
 const HAS_CLAUDE = !!(window.claude && window.claude.use);
 
-const S = {tab: 'day', date: today, staff: [], days: {}, aliases: {}, q: '', scan: null, report: null, mode: 'none', loaded: false, setup: null, offline: null};
+const S = {tab: 'day', date: today, staff: [], days: {}, aliases: {}, reasons: [], q: '', scan: null, report: null, mode: 'none', loaded: false, setup: null, offline: null};
 
 // ---------- Lưu trữ (chỉ trực tuyến) ----------
 // Bản GitHub: Google Sheets qua Apps Script. Bản claude.ai: db. Không lưu dữ liệu điểm danh trên máy.
@@ -215,7 +215,7 @@ async function openSheet() {
   S.mode = 'sheet'; S.setup = null; S.loaded = false; S.offline = null; render();
   try {
     const d = await api('load', {date: S.date});
-    S.staff = d.staff || []; S.aliases = d.aliases || {}; S.period = d.period; sortStaff();
+    S.staff = d.staff || []; S.aliases = d.aliases || {}; S.reasons = d.reasons || []; S.period = d.period; sortStaff();
     S.loaded = true; syncLabel(); watchDay();
   } catch (e) {
     S.mode = 'none'; S.loaded = true;
@@ -379,10 +379,13 @@ function openMark(id) {
       <h3>${esc(s.name)}</h3><div class="sub">${esc(s.pos)} · ${esc(dateLabel(S.date))}</div>
       <div class="opts">${['P', 'L', 'E', 'U', 'OFF', 'OT'].map(k => `<button class="opt" data-st="${k}" aria-pressed="${cur.s === k}"><i>${k === 'L' ? '⏰' : esc(L.STATUS[k].sym)}</i>${esc(L.STATUS[k].label)}</button>`).join('')}</div>
       ${cur.s === 'L' ? `<label class="fld">Giờ vào / ra (vd: 13h, 8h30)<input id="mt" value="${esc(cur.t || '')}" inputmode="text" autocomplete="off"></label>` : ''}
-      ${need || cur.s === 'OT' || cur.s === 'OFF' ? `<label class="fld">Lý do${need ? ' (bắt buộc)' : ''}<textarea id="mr" autocomplete="off">${esc(cur.r || '')}</textarea></label><div class="chips">${QUICK.map(x => `<button data-qr="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      ${need || cur.s === 'OT' || cur.s === 'OFF' ? `<label class="fld">Lý do${need ? ' (bắt buộc)' : ''}<textarea id="mr" autocomplete="off">${esc(cur.r || '')}</textarea></label><div class="chips" id="qrs">${chips()}</div>` : ''}
       <div class="err" id="merr"></div>
       <div class="row2"><button class="btn" data-clear>Xoá điểm danh</button><button class="btn pri" data-save>Lưu</button></div></div></div>`;
   };
+  const hist = L.mergeReasons(S.reasons || [], L.collectReasons(S.days));
+  const chips = () => L.suggestReasons(hist, id, cur.r || '', QUICK).map(x => `<button data-qr="${esc(x)}">${esc(x)}</button>`).join('');
+  $('#sheet').oninput = e => { if (e.target.id === 'mr' && (e.isTrusted || !e.target.value)) { cur.r = e.target.value.trim(); const q = $('#qrs'); if (q) q.innerHTML = chips(); } };
   const sync = () => { const t = $('#mt'), r = $('#mr'); if (t) cur.t = t.value.trim(); if (r) cur.r = r.value.trim(); };
   draw();
   $('#sheet').onclick = e => {
@@ -608,7 +611,7 @@ async function setDate(iso) {
   S.date = iso; S.scan = null; S.report = null;
   if (S.mode === 'sheet' && S.period && L.periodOf(iso).start !== S.period.start) {
     S.loaded = false; render();
-    try { const d = await api('load', {date: iso}); S.staff = d.staff || []; S.period = d.period; sortStaff(); }
+    try { const d = await api('load', {date: iso}); S.staff = d.staff || []; S.reasons = d.reasons || []; S.period = d.period; sortStaff(); }
     catch { toast('Không tải được danh sách tháng này — kiểm tra mạng.'); }
     S.loaded = true;
   }
@@ -665,7 +668,7 @@ $('#main').addEventListener('click', e => {
     if (!pin) { S.setup = {url, err: 'Nhập mã PIN.'}; return render(); }
     conn = {url, pin}; keepConn(conn, $('#cRem').checked); openSheet();
   }
-  else if (b.id === 'logout') { keepConn(null, false); conn = null; S.mode = 'none'; S.staff = []; S.days = {}; S.aliases = {}; S.setup = {url: SHEET_URL}; render(); }
+  else if (b.id === 'logout') { keepConn(null, false); conn = null; S.mode = 'none'; S.staff = []; S.days = {}; S.aliases = {}; S.reasons = []; S.setup = {url: SHEET_URL}; render(); }
   else if (b.id === 'editConn') { S.offline = null; S.setup = {url: conn?.url || SHEET_URL}; render(); }
   else if (b.id === 'reconnect') { S.offline = null; HAS_CLAUDE ? connect() : openSheet(); }
   else if (b.id === 'reloadDay') watchDay();

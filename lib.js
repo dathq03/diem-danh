@@ -157,3 +157,44 @@ export function periodOf(iso) {
   const p2 = n => String(n).padStart(2, '0');
   return {y, m, start: `${py}-${p2(pm)}-21`, end: `${y}-${p2(m)}-20`};
 }
+
+// ---------- Gợi ý lý do từ dữ liệu đã nhập ----------
+/** Gom lý do từ các ngày đã tải: days = {iso: {id: {s, r}}} → [{r, n, ids: {id: n}}]. */
+export function collectReasons(days) {
+  const map = {};
+  for (const iso of Object.keys(days || {})) {
+    const marks = days[iso] || {};
+    for (const id of Object.keys(marks)) {
+      const r = String((marks[id] && marks[id].r) || '').trim();
+      if (!r) continue;
+      const k = norm(r);
+      const e = map[k] || (map[k] = {r, n: 0, ids: {}});
+      e.n++; e.ids[id] = (e.ids[id] || 0) + 1;
+    }
+  }
+  return Object.values(map);
+}
+/** Gộp nhiều danh sách lý do (cùng dạng collectReasons), lấy số lớn hơn khi trùng để không đếm hai lần. */
+export function mergeReasons(...lists) {
+  const map = {};
+  for (const list of lists) for (const x of list || []) {
+    if (!x || !String(x.r || '').trim()) continue;
+    const k = norm(x.r);
+    const e = map[k];
+    if (!e) { map[k] = {r: x.r, n: x.n || 0, ids: {...(x.ids || {})}}; continue; }
+    e.n = Math.max(e.n, x.n || 0);
+    for (const id of Object.keys(x.ids || {})) e.ids[id] = Math.max(e.ids[id] || 0, x.ids[id]);
+  }
+  return Object.values(map);
+}
+/** Danh sách gợi ý: lý do của chính người đó trước, rồi lý do hay dùng, rồi mẫu có sẵn; lọc theo chữ đang gõ. */
+export function suggestReasons(hist, id, typed, quick = [], limit = 8) {
+  const q = norm(typed || '');
+  const seen = new Set(), out = [];
+  const add = r => { const k = norm(r); if (!k || seen.has(k) || out.length >= limit) return; if (q && (!k.includes(q) || k === q)) return; seen.add(k); out.push(r); };
+  const list = (hist || []).filter(x => x && x.r);
+  list.filter(x => x.ids && x.ids[id]).sort((a, b) => b.ids[id] - a.ids[id] || b.n - a.n).forEach(x => add(x.r));
+  list.slice().sort((a, b) => b.n - a.n).forEach(x => add(x.r));
+  quick.forEach(add);
+  return out;
+}
