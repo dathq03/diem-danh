@@ -212,7 +212,7 @@ async function openSheet() {
   } catch (e) {
     S.mode = 'none'; S.loaded = true;
     if (e.code === 'pin') { S.setup = {url: conn.url, err: 'Sai PIN, hoặc chưa đổi PIN trong Apps Script.'}; }
-    else if (e.code === 'net') S.offline = 'Không có mạng hoặc không kết nối được Google Sheets.';
+    else if (e.code === 'net') S.offline = 'Không kết nối được Google Sheets. Kiểm tra: (1) điện thoại có mạng; (2) URL đúng là link “Ứng dụng web” kết thúc bằng /exec; (3) khi triển khai đã chọn Thực thi dưới dạng “Tôi” và Người có quyền truy cập “Bất kỳ ai” (không phải “Bất kỳ ai có Tài khoản Google”).';
     else { S.setup = {url: conn.url, err: 'Không đọc được dữ liệu. Kiểm tra lại URL (phải kết thúc bằng /exec) và quyền “Bất kỳ ai”.'}; }
     render();
   }
@@ -266,7 +266,7 @@ function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
   const m = $('#main');
   if (S.setup) { m.innerHTML = viewSetup(); return; }
-  if (S.offline) { m.innerHTML = `<div class="box bad"><h3>Chưa kết nối được</h3><p>${esc(S.offline)}</p><button class="btn pri" id="reconnect" style="width:100%">Thử lại</button></div>`; return; }
+  if (S.offline) { m.innerHTML = `<div class="box bad"><h3>Chưa kết nối được</h3><p>${esc(S.offline)}</p><div class="row2"><button class="btn" id="editConn">Nhập lại URL / PIN</button><button class="btn pri" id="reconnect">Thử lại</button></div></div>`; return; }
   if (!S.loaded) { m.innerHTML = '<div class="empty"><span class="spin"></span> Đang tải dữ liệu…</div>'; return; }
   m.innerHTML = S.tab === 'day' ? viewDay() : S.tab === 'staff' ? viewStaff() : viewReport();
   if (S.tab === 'day') { const q = $('#q'); if (q && S.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
@@ -635,6 +635,7 @@ $('#main').addEventListener('click', e => {
     conn = {url, pin}; keepConn(conn, $('#cRem').checked); openSheet();
   }
   else if (b.id === 'logout') { keepConn(null, false); conn = null; S.mode = 'none'; S.staff = []; S.days = {}; S.aliases = {}; S.setup = {url: SHEET_URL}; render(); }
+  else if (b.id === 'editConn') { S.offline = null; S.setup = {url: conn?.url || SHEET_URL}; render(); }
   else if (b.id === 'reconnect') { S.offline = null; HAS_CLAUDE ? connect() : openSheet(); }
   else if (b.id === 'reloadDay') watchDay();
 });
