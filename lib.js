@@ -26,7 +26,7 @@ export function tokens(s, keepMarks = true) {
 }
 export const aliasKey = s => tokens(s, false).sort().join(' ');
 
-export const activeOn = (st, iso) => (!st.start || st.start <= iso) && (!st.left || iso < st.left);
+export const activeOn = (st, iso) => (!st.start || st.start <= iso) && (!st.left || iso <= st.left);
 
 function contains(big, small) {
   const pool = [...big];

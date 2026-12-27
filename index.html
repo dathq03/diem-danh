@@ -106,6 +106,7 @@ main{max-width:820px;margin:auto;padding:14px 12px}
 .reset{background:none;border:0;color:var(--mute);text-decoration:underline;font-size:14px;min-height:44px;padding:0 4px;margin:-6px 0 4px}
 .toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:30;font-weight:600;max-width:90vw;display:flex;align-items:center;gap:4px;box-shadow:0 6px 20px #0005}
 .left b{text-decoration:line-through;color:var(--mute)}
+.who small b.quit{display:inline;color:var(--warn);font-weight:700}
 .preview img{width:100%;border-radius:8px;border:1px solid var(--line);margin-top:10px;background:#fff}
 .note{font-size:13px;color:var(--mute)}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite}
@@ -401,8 +402,8 @@ const pasteNames = () => `<label class="fld">Gõ / dán tên, mỗi dòng một 
 
 function viewStaff() {
   const iso = S.date;
-  const act = S.staff.filter(s => !s.left), left = S.staff.filter(s => s.left);
-  const row = s => `<div class="row ${s.left ? 'left' : ''}"><button class="who" data-staff="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.msnv || '')} · ID ${esc(s.id)} · ${esc(s.pos)} · vào ${esc(L.vnDate(s.start))}${s.left ? ' · nghỉ ' + esc(L.vnDate(s.left)) : ''}${s.note ? ' · ' + esc(s.note) : ''}</small></button></div>`;
+  const act = S.staff.filter(s => !s.left || s.left >= today), left = S.staff.filter(s => s.left && s.left < today);
+  const row = s => `<div class="row ${s.left && s.left < today ? 'left' : ''}"><button class="who" data-staff="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(s.msnv || '')} · ID ${esc(s.id)} · ${esc(s.pos)} · vào ${esc(L.vnDate(s.start))}${s.left ? (s.left >= today ? ' · <b class="quit">làm đến hết ' + esc(L.vnDate(s.left)) + '</b>' : ' · nghỉ sau ' + esc(L.vnDate(s.left))) : ''}${s.note ? ' · ' + esc(s.note) : ''}</small></button></div>`;
   return `<div class="acts"><button class="btn pri" data-staff="new">＋ Thêm nhân viên</button><button class="btn" id="pasteBtn">📋 Dán từ Excel</button></div>
   ${S.pasteOpen ? `<div class="box"><h3>Dán danh sách từ Excel</h3><p class="note">Copy các cột <b>STT (nếu có), MSNV, ID, Họ và tên, Ngày vào, Vị trí, NOTE1</b> rồi dán vào đây. Người trùng ID sẽ được cập nhật. Ai có NOTE1 là <b>OUT</b> hoặc <b>NV</b> được tính là đã nghỉ việc từ hôm nay (sửa lại ngày nghỉ trong từng người nếu cần).</p><label class="fld">Dữ liệu<textarea id="pasteTxt" style="min-height:140px"></textarea></label><div class="row2"><button class="btn" id="pasteClose">Huỷ</button><button class="btn pri" id="pasteGo">Nhập</button></div></div>` : ''}
   ${S.mode === 'sheet' ? `<div class="box"><h3>Sheet “${esc(S.period?.sheet || '')}”</h3><p class="note">Kỳ công tháng ${esc(S.period?.m)}/${esc(S.period?.y)}: ${esc(L.vnDate(S.period?.start))} → ${esc(L.vnDate(S.period?.end))}. Thêm người hoặc báo nghỉ ở đây sẽ ghi vào sheet tháng này và các tháng sau đã có. Tháng mới được tạo tự động từ sheet tháng trước. Không lưu gì trên điện thoại.</p>${conn?.pin ? `<p class="note" style="margin:8px 0">Mã PIN đang dùng: <b style="font-family:ui-monospace,monospace;letter-spacing:.08em">${S.showPin ? esc(conn.pin) : '•'.repeat(Math.min(conn.pin.length, 12))}</b> <button class="linkish" id="showPin">${S.showPin ? 'Ẩn' : '👁 Xem'}</button></p>` : ''}<button class="btn" id="logout" style="width:100%">Đăng xuất / đổi PIN</button></div>` : ''}
@@ -432,7 +433,7 @@ function openMark(id) {
       ${cur.s === 'L' ? `<label class="fld">Giờ vào / ra (vd: 13h, 8h30)<input id="mt" value="${esc(cur.t || '')}" inputmode="text" autocomplete="off"></label>` : ''}
       ${need || cur.s === 'OT' || cur.s === 'OFF' ? `<label class="fld">Lý do${need ? ' (bắt buộc)' : ''}<textarea id="mr" autocomplete="off">${esc(cur.r || '')}</textarea></label><div class="chips" id="qrs">${chips()}</div>` : ''}
       <div class="err" id="merr"></div>
-      <div class="row2"><button class="btn" data-clear>Xoá điểm danh</button><button class="btn pri" data-save>Lưu</button></div></div></div>`;
+      <div class="row2"><button class="btn" data-clear>Xoá điểm danh</button><button class="btn pri" data-save>Lưu</button></div><button class="reset" data-quitday style="margin-top:10px">🚪 Báo nghỉ việc…</button></div></div>`;
   };
   const hist = L.mergeReasons(S.reasons || [], L.collectReasons(S.days));
   const chips = () => L.suggestReasons(hist, id, cur.r || '', QUICK).map(x => `<button data-qr="${esc(x)}">${esc(x)}</button>`).join('');
@@ -445,6 +446,7 @@ function openMark(id) {
     if (b.hasAttribute('data-close') && e.target === b) return closeSheet();
     if (b.dataset.st) { sync(); cur.s = b.dataset.st; draw(); (cur.s === 'L' ? $('#mt') : $('#mr'))?.focus(); }
     else if (b.dataset.qr) { const r = $('#mr'); r.value = b.dataset.qr; cur.r = b.dataset.qr; r.dispatchEvent(new Event('input', {bubbles: true})); }
+    else if (b.hasAttribute('data-quitday')) openQuit(id);
     else if (b.hasAttribute('data-clear')) { delete marksOf(S.date)[id]; saveDay(S.date); closeSheet(); render(); }
     else if (b.hasAttribute('data-save')) {
       sync();
@@ -458,20 +460,42 @@ function openMark(id) {
 }
 function closeSheet() { $('#sheet').innerHTML = ''; $('#sheet').onclick = null; }
 
+function openQuit(id) {
+  const s = byId(id); if (!s) return;
+  $('#sheet').innerHTML = `<div class="sheet-bg" data-close><div class="sheet" role="dialog" aria-modal="true" aria-label="Báo nghỉ việc ${esc(s.name)}">
+    <h3>🚪 Báo nghỉ việc</h3><div class="sub">${esc(s.name)} · ${esc(s.pos)}</div>
+    <label class="fld">Ngày nghỉ việc (ngày làm cuối cùng)<input id="qDate" type="date" value="${esc(s.left || S.date)}" min="${esc(s.start || '')}"></label>
+    <p class="note" id="qNote"></p><div class="err" id="qErr"></div>
+    <div class="row2"><button class="btn" data-x>Huỷ</button><button class="btn pri" data-ok>Xác nhận nghỉ việc</button></div></div></div>`;
+  const hint = () => { const d = $('#qDate').value; $('#qNote').innerHTML = d ? `Vẫn hiện để điểm danh đến hết <b>${esc(dateLabel(d))}</b>. Từ <b>${esc(L.vnDate(L.addDays(d, 1)))}</b> không còn trong danh sách điểm danh. Sheet ghi ngày nghỉ việc và NOTE1 “NV”.` : ''; };
+  hint(); $('#qDate').onchange = $('#qDate').oninput = hint;
+  $('#sheet').onclick = e => {
+    const b = e.target.closest('button,[data-close]'); if (!b) return;
+    if ((b.hasAttribute('data-close') && e.target === b) || b.hasAttribute('data-x')) return closeSheet();
+    if (b.hasAttribute('data-ok')) {
+      const d = $('#qDate').value; if (!d) return $('#qErr').textContent = 'Chọn ngày nghỉ việc.';
+      if (s.start && d < s.start) return $('#qErr').textContent = 'Ngày nghỉ việc phải sau ngày vào.';
+      const before = {left: s.left, note: s.note};
+      s.left = d; if (!s.note) s.note = 'NV';
+      saveStaff(s); closeSheet(); render();
+      toast(`${s.name}: nghỉ việc sau ${L.vnDate(d)}.`, () => { if (before.left) s.left = before.left; else delete s.left; s.note = before.note; saveStaff(s); render(); toast('Đã hoàn tác.'); });
+    }
+  };
+}
 function openStaff(id) {
   const isNew = id === 'new', s = isNew ? {msnv: 'NEW', id: '', name: '', start: today, pos: '', note: ''} : {...byId(id)};
   const f = (k, l, t = 'text', extra = '') => `<label class="fld">${l}<input id="sf-${k}" type="${t}" value="${esc(s[k] || '')}" ${extra}></label>`;
   $('#sheet').innerHTML = `<div class="sheet-bg" data-close><div class="sheet" role="dialog" aria-modal="true" aria-label="Nhân viên"><h3>${isNew ? 'Thêm nhân viên' : esc(s.name)}</h3>
     ${f('name', 'Họ và tên')}${f('id', 'ID', 'text', isNew ? 'inputmode="numeric"' : 'readonly')}${f('msnv', 'MSNV')}${f('start', 'Ngày vào', 'date')}${f('pos', 'Vị trí', 'text', 'list="poslist"')}${f('note', 'NOTE1 (vd: Thời vụ tết)')}
     <datalist id="poslist">${[...new Set(S.staff.map(x => x.pos))].map(p => `<option value="${esc(p)}">`).join('')}</datalist>
-    ${f('left', 'Ngày nghỉ việc (từ ngày này không còn hiện trong danh sách)', 'date')}
-    ${isNew ? '' : `<button class="btn" data-quit style="width:100%;margin-top:8px">${s.left ? '↩︎ Huỷ báo nghỉ việc' : '🚪 Báo nghỉ việc từ hôm nay'}</button>`}
+    ${f('left', 'Ngày nghỉ việc (vẫn điểm danh ngày này, từ hôm sau không còn hiện)', 'date')}
+    ${isNew ? '' : `<button class="btn" data-quit style="width:100%;margin-top:8px">${s.left ? '↩︎ Huỷ báo nghỉ việc' : '🚪 Báo nghỉ việc'}</button>`}
     <div class="err" id="serr"></div>
     <div class="row2">${isNew ? '<button class="btn" data-x>Huỷ</button>' : '<button class="btn" data-del>Xoá hẳn</button>'}<button class="btn pri" data-save>Lưu</button></div></div></div>`;
   $('#sheet').onclick = e => {
     const b = e.target.closest('button,[data-close]'); if (!b) return;
     if ((b.hasAttribute('data-close') && e.target === b) || b.hasAttribute('data-x')) return closeSheet();
-    if (b.hasAttribute('data-quit')) { const el = $('#sf-left'), n = $('#sf-note'); if (el.value) { el.value = ''; if (/^(NV|OUT)$/i.test(n.value)) n.value = ''; b.textContent = '🚪 Báo nghỉ việc từ hôm nay'; } else { el.value = today; if (!n.value) n.value = 'NV'; b.textContent = '↩︎ Huỷ báo nghỉ việc'; } [el, n].forEach(x => x.dispatchEvent(new Event('input', {bubbles: true}))); return; }
+    if (b.hasAttribute('data-quit')) { const el = $('#sf-left'), n = $('#sf-note'); if (el.value) { el.value = ''; if (/^(NV|OUT)$/i.test(n.value)) n.value = ''; b.textContent = '🚪 Báo nghỉ việc'; } else { el.value = S.date; if (!n.value) n.value = 'NV'; b.textContent = '↩︎ Huỷ báo nghỉ việc'; } [el, n].forEach(x => x.dispatchEvent(new Event('input', {bubbles: true}))); return; }
     if (b.hasAttribute('data-del')) { if (b.dataset.sure) { S.staff = S.staff.filter(x => x.id !== s.id); delStaff(s.id); closeSheet(); render(); } else { b.dataset.sure = 1; b.textContent = 'Bấm lần nữa để xoá'; } return; }
     if (b.hasAttribute('data-save')) {
       for (const k of ['name', 'id', 'msnv', 'start', 'pos', 'note', 'left']) s[k] = $('#sf-' + k).value.trim();
@@ -605,7 +629,7 @@ function drawReport(days) {
   // Dòng
   const totals = Object.fromEntries(days.map(d => [d, L.dayCounts({})]));
   rows.forEach((s, ri) => {
-    const y = TOP + HH + ri * RH, cy = y + RH / 2, gone = !!s.left && s.left <= last;
+    const y = TOP + HH + ri * RH, cy = y + RH / 2, gone = !!s.left && s.left < last;
     let x = 0; const strike = gone;
     const vals = [ri + 1, s.msnv, s.id, s.name, L.vnDate(s.start), s.pos];
     cols.forEach(([k, w], ci) => {

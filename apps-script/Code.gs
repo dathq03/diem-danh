@@ -142,7 +142,7 @@ function ensureSheet(p) {
   if (L.note2 && L.last >= L.first) sh.getRange(L.first, L.note2, L.last - L.first + 1, 1).clearContent();
   // Bỏ người đã nghỉ việc trước kỳ mới
   const L2 = layout(sh);
-  readRows(sh, L2).reverse().forEach(r => { const s = staffOf(r, L2); if (s && s.left && s.left <= p.start) sh.deleteRow(r.row); });
+  readRows(sh, L2).reverse().forEach(r => { const s = staffOf(r, L2); if (s && s.left && s.left < p.start) sh.deleteRow(r.row); });
   renumber(sh);
   setTotals(sh);
   return sh;
@@ -290,7 +290,7 @@ function saveStaff(list, fromIso) {
       const L = layout(sh), rows = readRows(sh, L);
       let r = rows.filter(x => { const o = staffOf(x, L); return o && o.id === String(s.id); })[0];
       if (!r) {
-        if (s.left && s.left <= t.start) return;
+        if (s.left && s.left < t.start) return;
         const blank = rows.filter(x => !String(x.d[L.name - 1] || '').trim() || /chờ tuyển/i.test(x.d[L.name - 1]))[0];
         const at = blank ? blank.row : (L.total || L.last + 1);
         if (!blank || /chờ tuyển/i.test(blank.d[L.name - 1])) sh.insertRowBefore(at);
