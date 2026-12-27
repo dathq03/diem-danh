@@ -112,6 +112,31 @@ main{max-width:820px;margin:auto;padding:14px 12px}
 @keyframes r{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
 @media(min-width:620px){.stats{grid-template-columns:repeat(7,minmax(0,1fr))}}
+/* ---------- iPad / màn hình lớn ---------- */
+@media(min-width:760px){
+  header{padding:12px 24px 0}
+  .top,.datebar,nav{max-width:1180px}
+  main{max-width:1180px;padding:18px 24px 40px}
+  h1 small{font-size:14px}h1 span{font-size:22px}
+  .datebar{justify-content:center}.datebar label{flex:0 1 420px}
+  nav{justify-content:center}nav button{flex:0 1 220px;font-size:16px}
+  .list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .list>.row{border-top:1px solid var(--line)}
+  .list>.row:nth-child(even){border-left:1px solid var(--line)}
+  .list>.row:nth-child(-n+2){border-top:0}
+  .list>.empty{grid-column:1/-1;background:var(--panel)}
+  .sheet-bg{align-items:center;padding:24px}
+  .sheet{border-radius:18px;max-width:600px;padding:22px 24px 26px;max-height:86vh}
+  .toast{font-size:16px}
+}
+@media(min-width:960px){
+  .dayg{display:grid;grid-template-columns:380px minmax(0,1fr);gap:24px;align-items:start}
+  .daypanel{position:sticky;top:calc(var(--hdr,170px) + 12px);max-height:calc(100vh - var(--hdr,170px) - 24px);overflow:auto;padding-bottom:8px}
+  .daypanel .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .daypanel .acts{grid-template-columns:1fr}
+  .daymain .posf{margin-top:0}
+  .daymain .posf{flex-wrap:wrap;overflow:visible;margin-left:0;margin-right:0;padding:0}
+}
 </style>
 </head>
 <body>
@@ -320,14 +345,14 @@ function viewDay() {
   const c = L.dayCounts(mk), none = act.length - Object.keys(mk).length;
   const issues = L.validate(mk), alerts = L.groupAlerts(S.staff, mk, iso);
   const stat = (n, l, hot) => `<div class="stat${hot && n ? ' hot' : ''}"><b>${n}</b><small>${l}</small></div>`;
-  let h = `<div class="stats">${stat(c.present, 'Có mặt')}${stat(c.L, 'Trễ/Sớm')}${stat(c.E, 'Có phép')}${stat(c.U, 'Không phép', 1)}${stat(c.OFF, 'OFF')}${stat(c.Q, 'Chờ xác nhận', 1)}${stat(none, 'Chưa điểm', 1)}</div>
+  let h = `<div class="dayg"><aside class="daypanel"><div class="stats">${stat(c.present, 'Có mặt')}${stat(c.L, 'Trễ/Sớm')}${stat(c.E, 'Có phép')}${stat(c.U, 'Không phép', 1)}${stat(c.OFF, 'OFF')}${stat(c.Q, 'Chờ xác nhận', 1)}${stat(none, 'Chưa điểm', 1)}</div>
   <div class="acts"><button class="btn pri" id="upBtn">${HAS_CLAUDE ? "📷 Tải ảnh “Chưa bình chọn”" : "📋 Dán tên “Chưa bình chọn”"}</button><button class="btn ok" id="allBtn" ${none ? '' : 'disabled'}>✔ Có mặt cho ${none} người còn lại</button></div>${Object.keys(mk).length ? '<button class="reset" id="resetBtn">↺ Điểm danh lại ngày này</button>' : ''}`;
   h += viewScan();
   if (issues.length) h += `<div class="box bad"><h3>Cần xử lý (${issues.length})</h3><ul>${issues.map(i => `<li><button class="linkish" data-edit="${esc(i.id)}">${esc(byId(i.id)?.name)}</button> — ${WHY[i.why]}</li>`).join('')}</ul></div>`;
   if (alerts.length) h += `<div class="box warn"><h3>Cảnh báo thiếu người</h3><ul>${alerts.map(a => `<li>${esc(a.group)}: vắng ${a.absent}/${a.total} người (${Math.round(a.absent / a.total * 100)}%)</li>`).join('')}</ul></div>`;
-  h += posFilter(act);
+  h += '</aside><section class="daymain">' + posFilter(act);
   h += `<input class="search" id="q" type="search" placeholder="Tìm tên, ID…" value="${esc(S.q)}" aria-label="Tìm nhân viên">`;
-  h += `<div id="dayList">${dayList(act, mk)}</div>`;
+  h += `<div id="dayList">${dayList(act, mk)}</div></section></div>`;
   return h;
 }
 function dayList(act, mk) {
@@ -706,6 +731,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').innerHT
 addEventListener('claude:export', e => e.detail.setRows('#main', activeStaff(S.date).map((s, i) => { const m = marksOf(S.date)[s.id]; return {STT: i + 1, 'Họ tên': s.name, ID: s.id, 'Vị trí': s.pos, 'Trạng thái': m ? L.STATUS[m.s].label + (m.t ? ' ' + m.t : '') : '', 'Lý do': m?.r || ''}; })));
 
 // Nút ✕ xoá nhanh trong mọi ô nhập chữ
+try { const hd = document.querySelector('header'); new ResizeObserver(() => document.documentElement.style.setProperty('--hdr', hd.offsetHeight + 'px')).observe(hd); } catch {}
 const CLR = 'input:not(#date):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([readonly]),textarea';
 function addClears(root) {
   root.querySelectorAll?.(CLR).forEach(el => {
